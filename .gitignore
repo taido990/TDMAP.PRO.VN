@@ -1,0 +1,66 @@
+# Web_KH113.TDMAP.PRO.VN — mã nguồn web KH113 + plugin QGIS tdmap_kh113
+# Kho GitHub công khai taido990/TDMAP.PRO.VN chỉ nhận các file web cần để
+# trang chạy (index.html, dvhc2025.js, manifest.json, icon). Các mục dưới đây
+# KHÔNG BAO GIỜ được đưa lên git, kể cả kho riêng tư.
+
+# ── Khoá API, tài khoản, link/ID nội bộ ───────────────────────────────────────
+# API-KEY-DRIVER.txt            API key Google Drive thật
+# GOOGLE_CLIENT_ID_WEB-TDMAP.txt link quản trị Cloud Console
+# id_quanlytk.txt               URL Apps Script đăng nhập
+# tk-damrong1.txt               tài khoản đăng nhập
+# AppsScript_DangNhap.gs.txt    tham chiếu ID Google Sheet tài khoản các xã
+# Scrip_LayLinkThuMuc.txt       ID thư mục Google Drive nội bộ
+API-KEY-DRIVER.txt
+GOOGLE_CLIENT_ID_WEB-TDMAP.txt
+id_quanlytk.txt
+tk-*.txt
+AppsScript_DangNhap*.gs.txt
+Scrip_LayLinkThuMuc.txt
+.env
+.env.*
+*.pem
+*.key
+
+# ── Dữ liệu bản đồ / hồ sơ (có thể chứa tên chủ, CCCD) ────────────────────────
+scan_out/
+scan_test/
+*_Scan/
+GML_GCADAS_VBD/
+*.gml
+*.geojson
+*.kml
+*.kmz
+*.mdb
+*.gpkg
+*.xlsx
+*.xls
+*_kiemtra.gpkg
+*_kiemtra.csv
+
+# ── Bản sao lưu, file nén, bản vá ─────────────────────────────────────────────
+*.rar
+*.zip
+*.7z
+*.patch
+*.bak
+bak/
+
+# ── Python / công cụ ──────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# ── Claude Code / AI local ────────────────────────────────────────────────────
+.claude/cache/
+.claude/settings.local.json
+.claude/handoff/0*.md
+.local_ai/
+
+# ── Hệ điều hành / trình soạn thảo ────────────────────────────────────────────
+Thumbs.db
+desktop.ini
+.DS_Store
+*.tmp
+~$*
