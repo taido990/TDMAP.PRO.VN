@@ -5,6 +5,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>TDMAP.PRO.VN-KH113</title>
+  <!-- PHIÊN BẢN TRANG (năm.tháng.ngày.giờphút) - TĂNG mỗi lần sửa rồi đưa lên, máy đang mở bản cũ sẽ tự cập nhật.
+       Ghi giờ sửa (vd 2026.12.06.0930), số sau phải LỚN HƠN số trước. Giữ thẻ này trong 4 KB đầu file. -->
+  <meta name="tdmap-phien-ban" content="2026.12.05.1600">
   <!-- 220926 -->
 
   <!-- ICON HIỂN THỊ TRÊN TAB TRÌNH DUYỆT + KHI TẠO PHÍM TẮT NGOÀI MÀN HÌNH ĐIỆN THOẠI  -->
@@ -6008,6 +6011,127 @@ body.hide-lbl-bg .lbl-style {
       window.addEventListener('online', () => hoi(false));
 
       return { datNguon, sauMoBanDo, datPhien, taoFile, hoi, _st: st };
+    })();
+  </script>
+  <script>
+    // ── KIỂM TRA PHIÊN BẢN TRANG - MÁY ĐANG MỞ BẢN CŨ TỰ CẬP NHẬT (05/12/2026) ──────
+    // Phiên bản nằm ở <meta name="tdmap-phien-ban"> đầu file. Máy hỏi lại CHÍNH index.html trên server
+    // (chỉ xin 4 KB đầu, không dùng bộ nhớ đệm) lúc mở trang, mỗi 10 phút, khi quay lại tab, khi có mạng lại.
+    // Server có bản mới hơn:
+    //   - tab đang ẩn, hoặc trang vừa mở chưa tới 1 phút -> nạp lại ngay;
+    //   - đang dùng -> băng thông báo đếm ngược 20 giây, có nút "Cập nhật ngay" / "Để sau" (hoãn 30 phút).
+    // Trước khi nạp lại: tải đầy đủ index.html bỏ qua bộ nhớ đệm để lần mở sau (cả app đã cài) cũng là bản mới.
+    // Chống lặp: nạp lại xong mà vẫn là bản cũ (proxy/bộ nhớ đệm cứng đầu) thì không tự nạp nữa, chỉ báo.
+    const PhienBan = (() => {
+      const META = 'tdmap-phien-ban';
+      const KHOA_THU = 'tdmap_pb_thu';      // sessionStorage: {pb, t} lần tự nạp lại gần nhất
+      const HOI_PHUT = 10, HOAN_PHUT = 30, DEM_GIAY = 20, MOI_MO_GIAY = 60;
+      const hienTai = (document.querySelector(`meta[name="${META}"]`) || {}).content || '0';
+      const lucMo = Date.now();
+      let dangHoi = false, hoanDen = 0, bang = null, demTimer = 0, banMoi = '';
+
+      // Chỉ chạy khi trang mở qua http(s); mở thẳng file trên máy thì thôi
+      if (!/^https?:$/.test(location.protocol)) return { hienTai, hoi: () => {} };
+
+      const urlGoc = location.origin + location.pathname;   // bỏ ?v=... của lần cập nhật trước
+      if (location.search && /[?&]v=/.test(location.search)) {
+        try { history.replaceState(null, '', urlGoc + location.hash); } catch (e) { /* bỏ qua */ }
+      }
+
+      // So "2026.12.05.1600" theo từng số
+      function soSanh(a, b) {
+        const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+        for (let i = 0; i < Math.max(x.length, y.length); i++) {
+          const d = (x[i] || 0) - (y[i] || 0);
+          if (d) return d > 0 ? 1 : -1;
+        }
+        return 0;
+      }
+
+      async function layPhienBanServer() {
+        const res = await fetch(`${urlGoc}?kt=${Date.now()}`, { cache: 'no-store', headers: { Range: 'bytes=0-4095' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const m = new RegExp(`<meta\\s+name=["']${META}["']\\s+content=["']([\\d.]+)["']`, 'i').exec(await res.text());
+        return m ? m[1] : '';
+      }
+
+      async function napLai(pb) {
+        clearInterval(demTimer);
+        try { sessionStorage.setItem(KHOA_THU, JSON.stringify({ pb, t: Date.now() })); } catch (e) { /* bỏ qua */ }
+        if (typeof showStatus === 'function') showStatus(`⟳ Đang cập nhật phiên bản mới ${pb}…`);
+        // Làm mới bản lưu đệm của index.html (cache:'reload' ghi đè bộ nhớ đệm HTTP)
+        try { await fetch(urlGoc, { cache: 'reload' }); } catch (e) { /* bỏ qua - vẫn nạp lại */ }
+        location.replace(`${urlGoc}?v=${encodeURIComponent(pb)}${location.hash}`);
+      }
+
+      function anBang() {
+        clearInterval(demTimer);
+        if (bang) { bang.remove(); bang = null; }
+      }
+
+      function hienBang(pb) {
+        anBang();
+        bang = document.createElement('div');
+        bang.id = 'pbBang';
+        bang.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:10000;' +
+          'background:#0f3d36;color:#fff;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.35);' +
+          'padding:10px 12px;font:600 13px/1.4 system-ui,sans-serif;display:flex;gap:10px;align-items:center;' +
+          'flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px)';
+        bang.innerHTML = `<span>🔄 Có phiên bản mới <b>${pb}</b> — tự cập nhật sau <b id="pbDem">${DEM_GIAY}</b> giây</span>` +
+          '<button id="pbNgay" style="background:#00c6a7;color:#fff;border:0;border-radius:6px;padding:6px 10px;font-weight:700;cursor:pointer">Cập nhật ngay</button>' +
+          '<button id="pbSau" style="background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:6px;padding:6px 10px;cursor:pointer">Để sau</button>';
+        document.body.appendChild(bang);
+        bang.querySelector('#pbNgay').onclick = () => napLai(pb);
+        bang.querySelector('#pbSau').onclick = () => {
+          hoanDen = Date.now() + HOAN_PHUT * 60000;
+          anBang();
+          if (typeof showStatus === 'function') showStatus(`Sẽ nhắc cập nhật lại sau ${HOAN_PHUT} phút (hoặc khi chuyển tab)`);
+        };
+        let con = DEM_GIAY;
+        demTimer = setInterval(() => {
+          con--;
+          const el = document.getElementById('pbDem');
+          if (el) el.textContent = con;
+          if (con <= 0) napLai(pb);
+        }, 1000);
+      }
+
+      async function hoi() {
+        if (dangHoi || bang || !navigator.onLine) return;
+        dangHoi = true;
+        try {
+          const pb = await layPhienBanServer();
+          if (!pb || soSanh(pb, hienTai) <= 0) return;
+          // Vừa tự nạp lại tới đúng bản này mà vẫn chạy bản cũ -> không lặp vô hạn
+          let thu = null;
+          try { thu = JSON.parse(sessionStorage.getItem(KHOA_THU) || 'null'); } catch (e) { /* bỏ qua */ }
+          if (thu && thu.pb === pb && Date.now() - thu.t < 10 * 60000) {
+            if (typeof showStatus === 'function') showStatus(`⚠ Có bản ${pb} nhưng máy chưa tải được — nhấn Ctrl+F5 (hoặc xoá bộ nhớ đệm) để cập nhật`);
+            return;
+          }
+          banMoi = pb;
+          if (document.visibilityState === 'hidden' || Date.now() - lucMo < MOI_MO_GIAY * 1000) { napLai(pb); return; }
+          if (Date.now() < hoanDen) return;
+          hienBang(pb);
+        } catch (e) {
+          console.warn('[TDMAP] Không kiểm tra được phiên bản:', e.message);
+        } finally {
+          dangHoi = false;
+        }
+      }
+
+      console.info(`[TDMAP] Phiên bản trang: ${hienTai}`);
+      setTimeout(hoi, 3000);
+      setInterval(hoi, HOI_PHUT * 60000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          hoanDen = 0;                                  // đã rời tab -> lúc ẩn cập nhật luôn
+          if (banMoi && soSanh(banMoi, hienTai) > 0 && !bang) napLai(banMoi);
+        } else hoi();
+      });
+      window.addEventListener('online', hoi);
+
+      return { hienTai, hoi };
     })();
   </script>
 </body>
