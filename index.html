@@ -5008,8 +5008,8 @@
         document.getElementById('driveFolderInput').value = `https://drive.google.com/drive/folders/${commFolderId}?usp=drive_link`;
         setDriveStatus(`Đã tự động tìm thấy link thư mục Xã. Đang lấy file...`);
 
-        // Tự động liệt kê file
-        listDriveGeojsonFiles();
+        // Tự động liệt kê file + mở luôn file .geojson mới nhất lên bản đồ
+        listDriveGeojsonFiles({ autoOpenNewest: true });
 
       } catch (e) {
         setDriveStatus(`Lỗi tự tìm thư mục: ${e.message}`, true);
@@ -5144,7 +5144,12 @@
       el.classList.toggle('error', !!isError);
     }
 
-    async function listDriveGeojsonFiles() {
+    // autoOpenNewest: true khi gọi ngay sau đăng nhập (fetchCommuneFolderLink) ->
+    // tự mở file .geojson có ngày sửa (modifiedTime trên Drive) mới nhất lên bản
+    // đồ, không bắt người dùng bấm chọn. Bấm nút "Tải danh sách" thủ công thì
+    // chỉ liệt kê như cũ.
+    async function listDriveGeojsonFiles(opts) {
+      const autoOpenNewest = !!(opts && opts.autoOpenNewest);
       const provName = document.getElementById('driveProvinceInput').value.trim();
       const commName = document.getElementById('driveCommuneInput').value.trim();
       const commCode = document.getElementById('driveCommuneCodeInput').value.trim();
@@ -5220,8 +5225,14 @@
         }
 
         setDriveStatus(`✓ Tìm thấy ${geojsonFiles.length} file .geojson. Nhấn để mở:`);
-        const sorted = geojsonFiles.sort((a, b) => (b.modifiedTime || '').localeCompare(a.modifiedTime || ''));
-        for (const f of sorted) {
+        // Mới nhất trước: file có ngày trong tên (DDMM_..., vd 0512_lienson = 05/12)
+        // luôn xếp trên file không có ngày; trong mỗi nhóm theo ngày giảm dần,
+        // cùng ngày thì theo ngày sửa trên Drive.
+        geojsonFiles.forEach(f => { f._date = driveFileDate(f); });
+        const sorted = geojsonFiles.sort((a, b) => (b._date.fromName - a._date.fromName)
+          || (b._date.t - a._date.t)
+          || (b.modifiedTime || '').localeCompare(a.modifiedTime || ''));
+        for (const [idx, f] of sorted.entries()) {
           const cached = await LocalMapCache.get(f.id);
           const isCachedSame = cached && cached.modifiedTime === f.modifiedTime;
           const isCachedStale = cached && cached.modifiedTime !== f.modifiedTime;
@@ -5233,15 +5244,59 @@
               ? '<span class="dfi-go" style="color:#cc8400;">🔄 Có bản mới ▸</span>'
               : '<span class="dfi-go">Mở ▸</span>';
           item.innerHTML = `<span class="dfi-icon">🗺️</span><span class="dfi-name"></span>${badge}`;
-          item.querySelector('.dfi-name').textContent = f.name;
+          item.querySelector('.dfi-name').textContent = (idx === 0 && sorted.length > 1 ? '🆕 ' : '') + f.name
+            + (f._date.label ? ` · ${f._date.label}` : '');
           item.onclick = () => openDriveFile(f.id, f.name, apiKey, f.size, f.modifiedTime);
           listEl.appendChild(item);
+        }
+
+        if (autoOpenNewest) {
+          const newest = sorted[0];
+          const when = newest._date.label ? ` (${newest._date.label})` : '';
+          setDriveStatus(`✓ Tìm thấy ${geojsonFiles.length} file .geojson — tự mở file mới nhất "${newest.name}"${when}...`);
+          // Không await: openDriveFile tự báo tiến trình/lỗi; lỗi thì danh sách vẫn
+          // còn trong khung để người dùng bấm chọn file khác.
+          openDriveFile(newest.id, newest.name, apiKey, newest.size, newest.modifiedTime);
         }
       } catch (err) {
         setDriveStatus(`Lỗi khi kết nối Google Drive: ${err.message || err}`, true);
       } finally {
         updateDriveListBtnState();
       }
+    }
+
+    // "2026-12-05T08:43:23.000Z" -> "05/12/2026 15:43" (giờ máy người dùng)
+    function formatDriveDate(iso) {
+      const d = new Date(iso);
+      if (isNaN(d)) return '';
+      const p = n => String(n).padStart(2, '0');
+      return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
+
+    // Ngày của file bản đồ dùng để chọn file mới nhất: { t: mốc thời gian (ms), label }.
+    // Ưu tiên ngày ghi đầu tên file dạng DDMM (vd "0512_lienson.geojson" = 05/12),
+    // có thể kèm năm DDMMYYYY. Tên không có năm -> lấy năm theo ngày sửa trên Drive
+    // (hoặc hôm nay), lùi 1 năm nếu ra ngày sau ngày sửa quá 1 ngày (vd file
+    // "2812_..." sửa hồi tháng 1 là 28/12 năm trước). Không có ngày trong tên ->
+    // dùng ngày sửa (modifiedTime) trên Drive.
+    function driveFileDate(f) {
+      const mod = f.modifiedTime ? new Date(f.modifiedTime) : null;
+      const modOk = mod && !isNaN(mod);
+      const m = String(f.name || '').match(/^(\d{2})(\d{2})(\d{4})?(?!\d)/);
+      if (m) {
+        const dd = +m[1], mm = +m[2];
+        if (dd >= 1 && dd <= 31 && mm >= 1 && mm <= 12) {
+          const ref = modOk ? mod : new Date();
+          let yyyy = m[3] ? +m[3] : ref.getFullYear();
+          let d = new Date(yyyy, mm - 1, dd);
+          if (d.getMonth() === mm - 1) { // loại ngày không có thật (vd 3102)
+            if (!m[3] && d.getTime() > ref.getTime() + 86400000) d = new Date(--yyyy, mm - 1, dd);
+            const p = n => String(n).padStart(2, '0');
+            return { fromName: 1, t: d.getTime(), label: `ngày ${p(dd)}/${p(mm)}/${yyyy}` };
+          }
+        }
+      }
+      return modOk ? { fromName: 0, t: mod.getTime(), label: `sửa ${formatDriveDate(f.modifiedTime)}` } : { fromName: 0, t: 0, label: '' };
     }
 
     async function openDriveFile(fileId, fileName, apiKey, fileSize, modifiedTime) {
