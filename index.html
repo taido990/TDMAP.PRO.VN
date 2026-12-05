@@ -8,11 +8,11 @@
   <!-- 220926 -->
 
   <!-- ICON HIỂN THỊ TRÊN TAB TRÌNH DUYỆT + KHI TẠO PHÍM TẮT NGOÀI MÀN HÌNH ĐIỆN THOẠI  -->
-  <!-- Đặt file app-icon.ico cùng thư mục với index_KH113.html (và manifest.json) trên server  -->
-  <link rel="icon" href="app-icon.ico" type="image/x-icon">
-  <link rel="shortcut icon" href="app-icon.ico" type="image/x-icon">
-  <link rel="apple-touch-icon" href="app-icon.ico">
-  <link rel="apple-touch-icon" sizes="180x180" href="app-icon.ico">
+  <!-- Đặt app-icon.ico, icon-192.png, icon-512.png, apple-touch-icon.png cùng thư mục với index_KH113.html (và manifest.json) trên server  -->
+  <!-- Taskbar Windows (app đã cài) lấy icon PNG trong manifest.json; .ico chỉ dùng cho tab trình duyệt -->
+  <link rel="icon" href="app-icon.ico" sizes="any">
+  <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <meta name="theme-color" content="#00c6a7">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -707,6 +707,34 @@
     #popupInfo .popup-status-ddk {
       color: #ff1493;
       background: rgba(255, 20, 147, 0.1);
+    }
+
+    /* Thửa vừa ĐĐK theo hồ sơ quét (trang_thai_hsq.json) — tím nhạt */
+    #popupInfo .popup-status-ddkhsq {
+      color: #8e44ad;
+      background: rgba(206, 147, 255, 0.22);
+    }
+
+    #ttTaoBox {
+      display: none;
+      margin-top: 6px;
+      font-size: 12px;
+      color: #555;
+    }
+
+    #ttTaoBox button {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px dashed #b57edc;
+      border-radius: 8px;
+      background: rgba(206, 147, 255, 0.12);
+      color: #6c2d91;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    #ttTaoBox button:disabled {
+      opacity: .6;
     }
 
     #popupInfo .popup-status-cdk {
@@ -1826,6 +1854,10 @@
         <div id="driveLoggedInBox" style="display:none;">
           <span>✓ Đã đăng nhập: <b id="driveLoggedName"></b></span>
           <button type="button" onclick="driveLogout()">Đăng xuất</button>
+        </div>
+        <div id="ttTaoBox">
+          <button type="button" id="ttTaoBtn" onclick="TrangThaiThua.taoFile()">📄 Tạo file trạng thái thửa từ bản đồ đang mở</button>
+          <div id="ttTaoMsg" style="margin-top:4px;"></div>
         </div>
 
         <label class="drive-remember-row">
@@ -3268,13 +3300,17 @@
     // - Checkbox "Tên chủ" ĐANG TẮT                                     -> VÀNG cho mọi thửa chưa DDK
     // - Checkbox "Tên chủ" ĐANG BẬT + có Tên chủ (chưa đăng ký)         -> XANH NGỌC
     // - Checkbox "Tên chủ" ĐANG BẬT + chưa có Tên chủ (chưa đăng ký)    -> VÀNG
+    // - 'DDK' mới cập nhật theo hồ sơ quét (p.ddkHsq, file trang_thai_hsq.json)  -> TÍM NHẠT
+    const MAU_DDK_HSQ = '#d6a2ff';
     function getParcelColor(p) {
+      if (p && p.ddkHsq) return MAU_DDK_HSQ;
       if (p && p.trangThaiDK === 'DDK') return '#ff1493';
       if (SHOW_OWNER_COLOR && p && p.tenChu && p.tenChu.trim()) return '#00e5ff';
       return '#ffff00';
     }
     // Bản mờ (dùng khi lọc tìm kiếm, thửa không khớp) - giữ cùng tông màu, chỉ giảm alpha.
     function getParcelDimColor(p) {
+      if (p && p.ddkHsq) return MAU_DDK_HSQ + '33';
       if (p && p.trangThaiDK === 'DDK') return '#ff149333';
       if (SHOW_OWNER_COLOR && p && p.tenChu && p.tenChu.trim()) return '#00e5ff33';
       return '#ffff0033';
@@ -3394,11 +3430,13 @@
 
       const total = allParcels.length;
       let ddkCount = 0;
+      let hsqCount = 0;
       let loaiDatStats = {};
 
       for (const p of allParcels) {
         let isDdk = p.trangThaiDK === 'DDK';
         if (isDdk) ddkCount++;
+        if (p.ddkHsq) hsqCount++;
 
         let ld = p.loaiDat ? p.loaiDat.toUpperCase().trim() : 'CHƯA XÁC ĐỊNH';
         if (!loaiDatStats[ld]) loaiDatStats[ld] = { total: 0, ddk: 0 };
@@ -3407,7 +3445,8 @@
       }
 
       const percent = total > 0 ? Math.round((ddkCount / total) * 100) : 0;
-      el.innerHTML = `ĐĐK: ${ddkCount} (${percent}%)/${total} ▾`;
+      el.innerHTML = `ĐĐK: ${ddkCount} (${percent}%)/${total}`
+        + (hsqCount ? ` · <span style="color:#a55eea;">mới HSQ: ${hsqCount}</span>` : '') + ' ▾';
       el.style.display = 'inline-block';
 
       if (detailEl) {
@@ -3675,11 +3714,7 @@
       // - Đã đăng ký (DDK)                              -> hồng
       // - Chưa đăng ký nhưng đã có Tên chủ               -> xanh lá
       // - Chưa đăng ký và chưa có Tên chủ                -> đỏ (CDK, như trước)
-      const isDdk = p.trangThaiDK === 'DDK';
-      const hasOwner = !!(p.tenChu && p.tenChu.trim());
-      const statusClass = isDdk ? 'ddk' : (hasOwner ? 'owner' : 'cdk');
-      const statusText = isDdk ? 'Đã đăng ký (DDK)' : (hasOwner ? 'Chưa đăng ký (đã có tên chủ)' : 'Chưa đăng ký (CDK)');
-      const statusLineHtml = `<div class="popup-status-line popup-status-${statusClass}">Trạng thái: ${statusText}</div>`;
+      const statusLineHtml = htmlTrangThaiPopup(p);
 
       document.getElementById('popupInfo').innerHTML = `${loaiDatLineHtml}${ownerLineHtml}${statusLineHtml}`;
 
@@ -3718,6 +3753,16 @@
           map.panTo([p.lat, p.lon], { animate: true, duration: 0.6 }); // giữ nguyên zoom hiện tại
         }
       }
+    }
+
+    // Dòng "Trạng thái" của popup (dùng lại khi trạng thái thửa đang mở vừa đổi theo phiên bản mới)
+    function htmlTrangThaiPopup(p) {
+      const isDdk = p.trangThaiDK === 'DDK';
+      const hasOwner = !!(p.tenChu && p.tenChu.trim());
+      const statusClass = p.ddkHsq ? 'ddkhsq' : isDdk ? 'ddk' : (hasOwner ? 'owner' : 'cdk');
+      const statusText = p.ddkHsq ? 'Đã đăng ký (DDK — mới cập nhật theo hồ sơ quét)'
+        : isDdk ? 'Đã đăng ký (DDK)' : (hasOwner ? 'Chưa đăng ký (đã có tên chủ)' : 'Chưa đăng ký (CDK)');
+      return `<div class="popup-status-line popup-status-${statusClass}">Trạng thái: ${statusText}</div>`;
     }
 
     function closePopup() {
@@ -4299,6 +4344,7 @@
     // ── FILE ──────────────────────────────────────────────────────────────────────
     function handleFile(file) {
       if (!file) return;
+      TrangThaiThua.datNguon('', '');                 // file trên máy: không biết thuộc xã nào -> không áp trạng thái Drive
       const nameLower = file.name.toLowerCase();
       if (!nameLower.endsWith('.kml') && !nameLower.endsWith('.geojson') && !nameLower.endsWith('.json')) {
         showAlert(
@@ -4372,6 +4418,7 @@
       const thonNote = soThonLines > 0 ? ` (kèm ranh thôn)` : '';
       FileProgress.finish(`✓ Xong · ${allParcels.length} thửa`);
       showStatus(`✓ ${allParcels.length} thửa${thonNote} – ${fileName}`);
+      TrangThaiThua.sauMoBanDo();                       // trạng thái thửa theo file JSON trên Drive (tự cập nhật)
       return true;
     }
 
@@ -4855,6 +4902,7 @@
 
         driveLoggedIn = true;
         driveLoggedName = data.email || data.hoTen || username;
+        TrangThaiThua.datPhien(data, commCode);         // phiên Apps Script: tạo file trạng thái thửa
         document.getElementById('driveLoggedName').textContent = driveLoggedName;
         document.getElementById('driveLoginFields').style.display = 'none';
         document.getElementById('driveLoggedInBox').style.display = 'flex';
@@ -4896,6 +4944,7 @@
     }
 
     function driveLogout() {
+      TrangThaiThua.datPhien(null);
       driveLoggedIn = false;
       driveLoggedName = '';
       document.getElementById('driveLoginFields').style.display = '';
@@ -5030,6 +5079,7 @@
         item.onclick = async () => {
           FileProgress.start(`📦 Đang mở "${c.fileName}" từ dữ liệu đã lưu trên máy...`);
           FileProgress.set(40);
+          TrangThaiThua.datNguon(c.folderId || '', '');
           const ok = await processMapText(c.text, c.fileName, 40);
           if (ok) { closeDriveModal(); showStatus(`✓ Mở "${c.fileName}" từ bộ nhớ máy (ngoại tuyến)`); }
         };
@@ -5195,6 +5245,9 @@
     }
 
     async function openDriveFile(fileId, fileName, apiKey, fileSize, modifiedTime) {
+      // Thư mục xã chứa file bản đồ: nơi đọc trang_thai_thua.json / trang_thai_hsq.json (TrangThaiThua)
+      const ttFolderId = extractDriveFolderId(document.getElementById('driveFolderInput').value) || '';
+      TrangThaiThua.datNguon(ttFolderId, apiKey);
       // 1) Đã có bản TRÙNG phiên bản lưu sẵn trên máy -> mở ngay, KHÔNG cần tải
       // mạng gì cả (nhanh gần như tức thì, kể cả không có mạng).
       if (modifiedTime) {
@@ -5268,7 +5321,7 @@
           // 2) LƯU (thay thế bản cũ nếu có) vào IndexedDB để lần sau mở tức thì.
           // Chạy nền, không chặn giao diện; nếu máy hết dung lượng/lỗi thì bỏ qua
           // âm thầm (app vẫn hoạt động bình thường, chỉ là không có cache).
-          LocalMapCache.save({ fileId, fileName, modifiedTime: modifiedTime || '', text });
+          LocalMapCache.save({ fileId, fileName, modifiedTime: modifiedTime || '', text, folderId: ttFolderId });
         }
       } catch (err) {
         // Mạng lỗi nhưng lỡ đã từng có bản cũ trên máy (khác phiên bản) -> vẫn cho
@@ -5698,6 +5751,209 @@ body.hide-lbl-bg .lbl-style {
   border: none !important;
 }`;
     document.head.appendChild(s);
+
+    // ── TRẠNG THÁI THỬA TỰ CẬP NHẬT THEO HỒ SƠ QUÉT (05/12/2026) ──────────────────
+    // Thư mục xã trên Drive (cạnh file .geojson) có 2 file do Apps Script ghi (xem AppsScript_DangNhap.gs):
+    //   trang_thai_thua.json  {pb, tt: {"10-150": "DDK"|"CDK"}}   GỐC, tạo từ .geojson (nút "Tạo file trạng thái thửa")
+    //   trang_thai_hsq.json   {pb, hsq: {"10-152": 57}}             thửa vừa ĐĐK theo hồ sơ quét (scan / PDF vào thư mục Tờ-Thửa)
+    // "pb" = phiên bản, ghi cả vào MÔ TẢ file ("pb=57"). Máy đang mở bản đồ hỏi mô tả file HSQ mỗi 30 giây (vài trăm byte);
+    // phiên bản mới hơn -> tải file nhỏ trang_thai_hsq.json -> thửa mới ĐĐK tô TÍM NHẠT ngay, không cần mở lại bản đồ.
+    // Trạng thái lưu trên máy (localStorage) -> mất mạng vẫn hiện trạng thái lần cuối.
+    const TrangThaiThua = (() => {
+      const TEN_GOC = 'trang_thai_thua.json';
+      const TEN_HSQ = 'trang_thai_hsq.json';
+      const HOI_GIAY = 30;          // hỏi phiên bản mỗi 30 giây khi đang xem
+      const API = 'https://www.googleapis.com/drive/v3/files';
+      const st = { folderId: '', apiKey: '', idGoc: '', idHsq: '', pbGoc: 0, pb: 0, moiGoc: 0, moiHsq: 0, goc: null, hsq: {},
+        timer: 0, dangHoi: false, demHoi: 0, phien: null };
+
+      function chuanKhoa(id) {
+        const m = /^\s*0*(\d+)\s*[-_]\s*0*(\d+)\s*$/.exec(String(id || ''));
+        return m ? `${m[1]}-${m[2]}` : String(id || '').trim();
+      }
+      const pbMoTa = (mt) => { const m = /pb=(\d+)/.exec(mt || ''); return m ? +m[1] : 0; };
+      const khoaMay = () => `tdmap_tt_${st.folderId}`;
+
+      function docMay() {
+        try {
+          const d = JSON.parse(localStorage.getItem(khoaMay()) || 'null');
+          if (!d) return;
+          Object.assign(st, { idGoc: d.idGoc || '', idHsq: d.idHsq || '', pbGoc: d.pbGoc || 0, pb: d.pb || 0,
+            goc: d.goc || null, hsq: d.hsq || {} });
+        } catch (e) { /* bỏ qua */ }
+      }
+      function luuMay() {
+        const d = { idGoc: st.idGoc, idHsq: st.idHsq, pbGoc: st.pbGoc, pb: st.pb, goc: st.goc, hsq: st.hsq };
+        try { localStorage.setItem(khoaMay(), JSON.stringify(d)); }
+        catch (e) {     // đầy bộ nhớ: bỏ file gốc (lần sau tải lại), giữ phần HSQ nhỏ
+          try { d.goc = null; d.pbGoc = 0; localStorage.setItem(khoaMay(), JSON.stringify(d)); } catch (e2) { /* bỏ qua */ }
+        }
+      }
+
+      async function goi(url) {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) { const e = new Error(`HTTP ${res.status}`); e.ma = res.status; throw e; }
+        return res.json();
+      }
+      async function timFile() {
+        const q = `'${st.folderId}' in parents and trashed = false and (name = '${TEN_GOC}' or name = '${TEN_HSQ}')`;
+        const d = await goi(`${API}?q=${encodeURIComponent(q)}&fields=files(id,name,description)&key=${encodeURIComponent(st.apiKey)}`);
+        (d.files || []).forEach((f) => {
+          if (f.name === TEN_GOC) { st.idGoc = f.id; st.moiGoc = pbMoTa(f.description); }
+          if (f.name === TEN_HSQ) { st.idHsq = f.id; st.moiHsq = pbMoTa(f.description); }
+        });
+      }
+      const taiFile = (id) => goi(`${API}/${id}?alt=media&key=${encodeURIComponent(st.apiKey)}`);
+
+      // Áp trạng thái lên allParcels: gốc (file JSON, không có thì theo .geojson) + HSQ (tím nhạt). Trả các thửa đổi.
+      function apDung() {
+        if (!Array.isArray(allParcels) || !allParcels.length) return [];
+        const doi = [];
+        allParcels.forEach((p) => {
+          if (p._ttGeo === undefined) p._ttGeo = p.trangThaiDK || '';     // trạng thái đọc từ .geojson
+          const k = chuanKhoa(p.id);
+          const goc = (st.goc && st.goc[k]) || p._ttGeo;
+          const hsq = !!st.hsq[k] && goc !== 'DDK';
+          const tt = hsq ? 'DDK' : goc;
+          if (tt !== p.trangThaiDK || hsq !== !!p.ddkHsq) {
+            p.trangThaiDK = tt;
+            p.ddkHsq = hsq;
+            doi.push(p);
+          }
+        });
+        if (!doi.length) return doi;
+        const dangLoc = !!document.getElementById('searchInput').value.trim();
+        if (dangLoc || doi.length > 300) refreshParcelColorsOnMap();
+        else doi.forEach((p) => { if (p._poly && p !== activeP) p._poly.setStyle(getParcelNormalStyle(p)); });
+        updateMapStats();
+        if (activeP && doi.includes(activeP)) {
+          const el = document.querySelector('#popupInfo .popup-status-line');
+          if (el) el.outerHTML = htmlTrangThaiPopup(activeP);
+        }
+        return doi;
+      }
+
+      // Tải file có phiên bản mới hơn bản trên máy, áp lên bản đồ, báo thửa mới
+      async function taiNeuMoi(lanDau) {
+        let co = false;
+        let moi = [];
+        if (st.idGoc && st.moiGoc > st.pbGoc) {
+          const g = await taiFile(st.idGoc);
+          st.goc = g.tt || {};
+          st.pbGoc = +g.pb || st.moiGoc;
+          co = true;
+        }
+        if (st.idHsq && st.moiHsq > st.pb) {
+          const h = await taiFile(st.idHsq);
+          const cu = st.hsq;
+          st.hsq = h.hsq || {};
+          st.pb = +h.pb || st.moiHsq;
+          moi = Object.keys(st.hsq).filter((k) => !cu[k]);
+          co = true;
+        }
+        if (!co) return;
+        luuMay();
+        const doi = apDung().filter((p) => p.ddkHsq);
+        if (!lanDau && moi.length) {
+          const ten = moi.slice(0, 5).join(', ') + (moi.length > 5 ? '…' : '');
+          showStatus(`🟪 Trạng thái thửa phiên bản ${st.pb}: ${moi.length} thửa mới ĐĐK theo hồ sơ quét (${ten})`);
+        } else if (lanDau) {
+          showStatus(`✓ Trạng thái thửa phiên bản ${Math.max(st.pb, st.pbGoc)} · ${doi.length} thửa ĐĐK theo hồ sơ quét`);
+        }
+      }
+
+      async function hoi(lanDau) {
+        if (!st.folderId || !st.apiKey || st.dangHoi) return;
+        if (!lanDau && (document.visibilityState !== 'visible' || navigator.onLine === false)) return;
+        st.dangHoi = true;
+        try {
+          st.demHoi++;
+          if (lanDau || !st.idHsq || st.demHoi % 10 === 0) {
+            await timFile();                     // chưa có file HSQ / mỗi 10 lượt: tìm cả 2 file (file gốc đổi khi tạo lại)
+          } else if (st.idHsq) {
+            st.moiHsq = pbMoTa((await goi(`${API}/${st.idHsq}?fields=description&key=${encodeURIComponent(st.apiKey)}`)).description);
+          }
+          await taiNeuMoi(lanDau);
+        } catch (e) {
+          if (e.ma === 404) { st.idHsq = ''; st.idGoc = ''; }   // file bị xoá / tạo lại: lần sau tìm lại
+        } finally {
+          st.dangHoi = false;
+        }
+      }
+
+      function dungHoi() { clearInterval(st.timer); st.timer = 0; }
+
+      // Gọi trước khi mở bản đồ: thư mục xã chứa file (rỗng = file trên máy, không áp trạng thái Drive)
+      function datNguon(folderId, apiKey) {
+        if (folderId !== st.folderId) {
+          dungHoi();
+          Object.assign(st, { folderId: folderId || '', idGoc: '', idHsq: '', pbGoc: 0, pb: 0, moiGoc: 0, moiHsq: 0,
+            goc: null, hsq: {}, demHoi: 0 });
+          if (st.folderId) docMay();
+        }
+        st.apiKey = apiKey || resolveGdriveApiKey(GDRIVE_DEFAULT_APIKEY);
+        capNhatNut();
+      }
+
+      // processMapText xong: áp trạng thái đã lưu trên máy ngay (kể cả mất mạng), rồi hỏi Drive, rồi hỏi định kỳ
+      function sauMoBanDo() {
+        dungHoi();
+        if (!st.folderId) return;
+        apDung();
+        hoi(true);
+        st.timer = setInterval(() => hoi(false), HOI_GIAY * 1000);
+      }
+
+      // Phiên Apps Script lúc đăng nhập (sessionToken) -> được tạo file trạng thái của xã mình
+      function datPhien(data, maXa) {
+        st.phien = data && data.sessionToken ? { token: data.sessionToken, maXa: data.maXa || maXa || '' } : null;
+        capNhatNut();
+      }
+      function capNhatNut() {
+        const hop = document.getElementById('ttTaoBox');
+        if (hop) hop.style.display = st.phien ? 'block' : 'none';
+      }
+
+      // Tạo / thay file GỐC từ trạng thái của file .geojson đang mở (chỉ Tờ-Thửa + DDK/CDK)
+      async function taoFile() {
+        const msg = document.getElementById('ttTaoMsg');
+        const nut = document.getElementById('ttTaoBtn');
+        if (!st.phien) { msg.textContent = 'Đăng nhập tài khoản xã trước.'; return; }
+        if (!Array.isArray(allParcels) || !allParcels.length) { msg.textContent = 'Mở file bản đồ (.geojson) của xã trước.'; return; }
+        const tt = {};
+        let ddk = 0;
+        allParcels.forEach((p) => {
+          const k = chuanKhoa(p.id);
+          if (!/^\d+-\d+$/.test(k)) return;
+          const v = (p._ttGeo !== undefined ? p._ttGeo : p.trangThaiDK) === 'DDK' ? 'DDK' : 'CDK';
+          if (tt[k] !== 'DDK') tt[k] = v;
+        });
+        Object.keys(tt).forEach((k) => { if (tt[k] === 'DDK') ddk++; });
+        if (!confirm(`Tạo file trạng thái thửa cho xã ${st.phien.maXa} từ "${currentLoadedFileName}":\n`
+          + `${Object.keys(tt).length} thửa, ${ddk} thửa ĐĐK.\n\nFile cũ (nếu có) sẽ được thay; thửa đã ĐĐK trong file này sẽ bỏ màu tím (thành hồng).`)) return;
+        nut.disabled = true;
+        msg.textContent = 'Đang gửi lên Drive...';
+        try {
+          const res = await fetch(DRIVE_AUTH_API_URL, {
+            method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'taoTrangThai', sessionToken: st.phien.token, tt, nguon: currentLoadedFileName || '' }),
+          });
+          const d = await res.json();
+          if (!d || !d.ok) throw new Error((d && d.message) || 'Apps Script từ chối');
+          msg.textContent = `✓ Phiên bản ${d.pb}: ${d.soThua} thửa (${d.soDdk} ĐĐK)` + (d.boHsq ? `, ${d.boHsq} thửa HSQ chuyển sang ĐĐK gốc` : '');
+          if (st.folderId) { st.demHoi = 0; await hoi(true); }
+        } catch (e) {
+          msg.textContent = `⚠ Không tạo được: ${e.message}` + (/SESSION_EXPIRED/.test(e.message) ? ' — đăng nhập lại.' : '');
+        } finally {
+          nut.disabled = false;
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') hoi(false); });
+      window.addEventListener('online', () => hoi(false));
+
+      return { datNguon, sauMoBanDo, datPhien, taoFile, hoi, _st: st };
+    })();
   </script>
 </body>
 
