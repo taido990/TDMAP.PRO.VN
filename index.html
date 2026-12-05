@@ -7,7 +7,7 @@
   <title>TDMAP.PRO.VN-KH113</title>
   <!-- PHIÊN BẢN TRANG (năm.tháng.ngày.giờphút) - TĂNG mỗi lần sửa rồi đưa lên, máy đang mở bản cũ sẽ tự cập nhật.
        Ghi giờ sửa (vd 2026.12.06.0930), số sau phải LỚN HƠN số trước. Giữ thẻ này trong 4 KB đầu file. -->
-  <meta name="tdmap-phien-ban" content="2026.12.05.1604">
+  <meta name="tdmap-phien-ban" content="2026.12.05.1825">
   <!-- 220926 -->
 
   <!-- ICON HIỂN THỊ TRÊN TAB TRÌNH DUYỆT + KHI TẠO PHÍM TẮT NGOÀI MÀN HÌNH ĐIỆN THOẠI  -->
@@ -716,6 +716,31 @@
     #popupInfo .popup-status-ddkhsq {
       color: #8e44ad;
       background: rgba(206, 147, 255, 0.22);
+    }
+
+    /* Checkbox "Đã up HSQ — đánh dấu Đã đăng ký" trong popup thửa */
+    #popupInfo .popup-ddk-chk {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      padding: 7px 10px;
+      border: 1px dashed #b57edc;
+      border-radius: 8px;
+      background: rgba(206, 147, 255, 0.10);
+      color: #6c2d91;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    #popupInfo .popup-ddk-chk input {
+      width: 20px;
+      height: 20px;
+      margin: 0;
+      accent-color: #8e44ad;
+      cursor: pointer;
     }
 
     #ttTaoBox {
@@ -3770,7 +3795,13 @@
       const statusClass = p.ddkHsq ? 'ddkhsq' : isDdk ? 'ddk' : (hasOwner ? 'owner' : 'cdk');
       const statusText = p.ddkHsq ? 'Đã đăng ký (DDK — mới cập nhật theo hồ sơ quét)'
         : isDdk ? 'Đã đăng ký (DDK)' : (hasOwner ? 'Chưa đăng ký (đã có tên chủ)' : 'Chưa đăng ký (CDK)');
-      return `<div class="popup-status-line popup-status-${statusClass}">Trạng thái: ${statusText}</div>`;
+      // Checkbox đánh dấu ĐĐK sau khi up HSQ: chỉ hiện cho thửa chưa ĐĐK gốc, bản đồ mở từ Drive của xã
+      const coChk = (!isDdk || p.ddkHsq) && TrangThaiThua.coNguon();
+      const chk = coChk
+        ? `<label class="popup-ddk-chk"><input type="checkbox" ${p.ddkHsq ? 'checked' : ''}
+             onchange="TrangThaiThua.danhDau(this)"> Đã up HSQ — đánh dấu Đã đăng ký</label>`
+        : '';
+      return `<div class="popup-tt"><div class="popup-status-line popup-status-${statusClass}">Trạng thái: ${statusText}</div>${chk}</div>`;
     }
 
     function closePopup() {
@@ -5890,7 +5921,7 @@ body.hide-lbl-bg .lbl-style {
         else doi.forEach((p) => { if (p._poly && p !== activeP) p._poly.setStyle(getParcelNormalStyle(p)); });
         updateMapStats();
         if (activeP && doi.includes(activeP)) {
-          const el = document.querySelector('#popupInfo .popup-status-line');
+          const el = document.querySelector('#popupInfo .popup-tt');
           if (el) el.outerHTML = htmlTrangThaiPopup(activeP);
         }
         return doi;
@@ -5967,10 +5998,74 @@ body.hide-lbl-bg .lbl-style {
         st.timer = setInterval(() => hoi(false), HOI_GIAY * 1000);
       }
 
-      // Phiên Apps Script lúc đăng nhập (sessionToken) -> được tạo file trạng thái của xã mình
+      // Phiên Apps Script lúc đăng nhập (sessionToken) -> được tạo file trạng thái / đánh dấu ĐĐK cho xã mình.
+      // Lưu trên máy tới khi hết hạn (12 giờ) -> nạp lại trang vẫn đánh dấu được, không phải đăng nhập lại.
+      const KHOA_PHIEN = 'tdmap_tt_phien';
       function datPhien(data, maXa) {
-        st.phien = data && data.sessionToken ? { token: data.sessionToken, maXa: data.maXa || maXa || '' } : null;
+        st.phien = data && data.sessionToken
+          ? { token: data.sessionToken, maXa: data.maXa || maXa || '', exp: +data.sessionExp || (Date.now() + 12 * 3600e3) }
+          : null;
+        try {
+          if (st.phien) localStorage.setItem(KHOA_PHIEN, JSON.stringify(st.phien));
+          else localStorage.removeItem(KHOA_PHIEN);
+        } catch (e) { /* bỏ qua */ }
         capNhatNut();
+      }
+      try {
+        const ph = JSON.parse(localStorage.getItem(KHOA_PHIEN) || 'null');
+        if (ph && ph.token && ph.exp > Date.now() + 60e3) st.phien = ph;
+        else localStorage.removeItem(KHOA_PHIEN);
+      } catch (e) { /* bỏ qua */ }
+
+      const coNguon = () => !!st.folderId;
+
+      // Checkbox "Đã up HSQ — đánh dấu Đã đăng ký" trong popup thửa: tô tím ngay trên máy này,
+      // gửi Apps Script ghi vào trang_thai_hsq.json (tăng phiên bản) -> máy khác tự cập nhật trong ~30 giây.
+      async function danhDau(chk) {
+        const p = activeP;
+        const muon = !!chk.checked;
+        const traLai = (m) => { chk.checked = !muon; if (m) showAlert(m); };
+        if (!p) return traLai();
+        const k = chuanKhoa(p.id);
+        if (!/^\d+-\d+$/.test(k)) return traLai(`Thửa "${p.id}" không có số Tờ-Thửa hợp lệ.`);
+        if (!st.folderId) return traLai('Chỉ đánh dấu được khi bản đồ mở từ Google Drive của xã.');
+        if (!st.phien || st.phien.exp < Date.now()) {
+          st.phien = null;
+          return traLai('Đăng nhập tài khoản xã (nút Google Drive) trước khi đánh dấu Đã đăng ký.');
+        }
+        if (!muon && !confirm(`Bỏ đánh dấu Đã đăng ký cho thửa ${k}?`)) return traLai();
+
+        chk.disabled = true;
+        const cu = Object.assign({}, st.hsq);
+        if (muon) st.hsq[k] = st.hsq[k] || (st.pb + 1); else delete st.hsq[k];
+        apDung();                                        // hiện ngay trên máy này
+        try {
+          const res = await fetch(DRIVE_AUTH_API_URL, {
+            method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'danhDauDdk', sessionToken: st.phien.token, folderId: st.folderId, thua: k, ddk: muon }),
+          });
+          const d = await res.json();
+          if (!d || !d.ok) throw new Error((d && d.message) || 'Apps Script từ chối');
+          st.hsq = d.hsq || {};
+          st.pb = +d.pb || st.pb;
+          st.moiHsq = st.pb;
+          if (d.id) st.idHsq = d.id;
+          luuMay();
+          apDung();
+          showStatus(muon ? `🟪 Thửa ${k}: đã đánh dấu Đã đăng ký (phiên bản ${st.pb}) — máy khác tự cập nhật`
+            : `Thửa ${k}: đã bỏ đánh dấu Đã đăng ký (phiên bản ${st.pb})`);
+        } catch (e) {
+          st.hsq = cu;
+          apDung();
+          chk.checked = !muon;
+          const m = e.message || String(e);
+          if (/SESSION_EXPIRED/.test(m)) datPhien(null);
+          showAlert(`Không lưu được trạng thái thửa ${k} lên Drive: ${m}`
+            + (/SESSION_EXPIRED/.test(m) ? ' — đăng nhập lại tài khoản xã.' : '')
+            + (/không được hỗ trợ/i.test(m) ? ' — Apps Script chưa cập nhật bản có chức năng đánh dấu Đã đăng ký.' : ''));
+        } finally {
+          chk.disabled = false;
+        }
       }
       function capNhatNut() {
         const hop = document.getElementById('ttTaoBox');
@@ -5999,7 +6094,7 @@ body.hide-lbl-bg .lbl-style {
         try {
           const res = await fetch(DRIVE_AUTH_API_URL, {
             method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'taoTrangThai', sessionToken: st.phien.token, tt, nguon: currentLoadedFileName || '' }),
+            body: JSON.stringify({ action: 'taoTrangThai', sessionToken: st.phien.token, folderId: st.folderId, tt, nguon: currentLoadedFileName || '' }),
           });
           const d = await res.json();
           if (!d || !d.ok) throw new Error((d && d.message) || 'Apps Script từ chối');
@@ -6015,7 +6110,7 @@ body.hide-lbl-bg .lbl-style {
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') hoi(false); });
       window.addEventListener('online', () => hoi(false));
 
-      return { datNguon, sauMoBanDo, datPhien, taoFile, hoi, _st: st };
+      return { datNguon, sauMoBanDo, datPhien, taoFile, hoi, coNguon, danhDau, _st: st };
     })();
   </script>
   <script>
