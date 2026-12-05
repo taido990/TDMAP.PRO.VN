@@ -7,7 +7,7 @@
   <title>TDMAP.PRO.VN-KH113</title>
   <!-- PHIÊN BẢN TRANG (năm.tháng.ngày.giờphút) - TĂNG mỗi lần sửa rồi đưa lên, máy đang mở bản cũ sẽ tự cập nhật.
        Ghi giờ sửa (vd 2026.12.06.0930), số sau phải LỚN HƠN số trước. Giữ thẻ này trong 4 KB đầu file. -->
-  <meta name="tdmap-phien-ban" content="2026.12.05.1600">
+  <meta name="tdmap-phien-ban" content="2026.12.05.1604">
   <!-- 220926 -->
 
   <!-- ICON HIỂN THỊ TRÊN TAB TRÌNH DUYỆT + KHI TẠO PHÍM TẮT NGOÀI MÀN HÌNH ĐIỆN THOẠI  -->
@@ -1604,7 +1604,12 @@
   padding:6px 12px; box-shadow:0 2px 10px rgba(0,0,0,0.15);
   display:flex; flex-direction:column; align-items:flex-end; gap:6px;
 ">
-    <span style="font-size:12px;font-weight:800;color:#00c6a7;letter-spacing:1.2px;">TDMAP.PRO.VN</span>
+    <div style="display:flex; flex-direction:column; align-items:flex-end; line-height:1.15;">
+      <span style="font-size:12px;font-weight:800;color:#00c6a7;letter-spacing:1.2px;">TDMAP.PRO.VN</span>
+      <!-- Số phiên bản trang (điền từ <meta name="tdmap-phien-ban"> - xem mô-đun PhienBan cuối file); nhấn để kiểm tra bản mới -->
+      <span id="pbHienThi" style="font-size:9.5px;font-weight:600;color:#8a8a8a;cursor:pointer;white-space:nowrap;"
+        title="Phiên bản trang — nhấn để kiểm tra bản mới"></span>
+    </div>
 
     <div id="mapStats"
       style="display:none; font-size:11.5px; font-weight:800; color:#ff1493; background:rgba(255,20,147,0.12); padding:3px 8px; border-radius:6px; white-space:nowrap; cursor:pointer;"
@@ -6029,9 +6034,18 @@ body.hide-lbl-bg .lbl-style {
       const hienTai = (document.querySelector(`meta[name="${META}"]`) || {}).content || '0';
       const lucMo = Date.now();
       let dangHoi = false, hoanDen = 0, bang = null, demTimer = 0, banMoi = '';
+      const baoTT = (m) => { if (typeof showStatus === 'function') showStatus(m); };
 
-      // Chỉ chạy khi trang mở qua http(s); mở thẳng file trên máy thì thôi
-      if (!/^https?:$/.test(location.protocol)) return { hienTai, hoi: () => {} };
+      // Hiện số phiên bản dưới chữ TDMAP.PRO.VN (góc trên phải); nhấn -> kiểm tra bản mới ngay
+      const elPb = document.getElementById('pbHienThi');
+      if (elPb) {
+        elPb.textContent = `Bản ${hienTai}`;
+        elPb.onclick = (e) => { e.stopPropagation(); hoi(true); };
+      }
+
+      // Chỉ kiểm tra khi trang mở qua http(s); mở thẳng file trên máy thì thôi (hoi() tự báo khi được nhấn)
+      const laWeb = /^https?:$/.test(location.protocol);
+      if (!laWeb) return { hienTai, hoi };
 
       const urlGoc = location.origin + location.pathname;   // bỏ ?v=... của lần cập nhật trước
       if (location.search && /[?&]v=/.test(location.search)) {
@@ -6096,17 +6110,23 @@ body.hide-lbl-bg .lbl-style {
         }, 1000);
       }
 
-      async function hoi() {
-        if (dangHoi || bang || !navigator.onLine) return;
+      // bao = true: người dùng nhấn vào số phiên bản -> luôn báo kết quả, bỏ qua "Để sau" và bước chống lặp
+      async function hoi(bao) {
+        bao = bao === true;
+        if (!laWeb) { if (bao) baoTT(`Bản ${hienTai} — mở file trên máy nên không kiểm tra bản mới`); return; }
+        if (dangHoi || bang) return;
+        if (!navigator.onLine) { if (bao) baoTT('⚠ Mất mạng — chưa kiểm tra được bản mới'); return; }
         dangHoi = true;
+        if (bao) baoTT('⟳ Đang kiểm tra phiên bản mới…');
         try {
           const pb = await layPhienBanServer();
-          if (!pb || soSanh(pb, hienTai) <= 0) return;
+          if (!pb || soSanh(pb, hienTai) <= 0) { if (bao) baoTT(`✓ Đang dùng bản mới nhất (${hienTai})`); return; }
+          if (bao) { napLai(pb); return; }
           // Vừa tự nạp lại tới đúng bản này mà vẫn chạy bản cũ -> không lặp vô hạn
           let thu = null;
           try { thu = JSON.parse(sessionStorage.getItem(KHOA_THU) || 'null'); } catch (e) { /* bỏ qua */ }
           if (thu && thu.pb === pb && Date.now() - thu.t < 10 * 60000) {
-            if (typeof showStatus === 'function') showStatus(`⚠ Có bản ${pb} nhưng máy chưa tải được — nhấn Ctrl+F5 (hoặc xoá bộ nhớ đệm) để cập nhật`);
+            baoTT(`⚠ Có bản ${pb} nhưng máy chưa tải được — nhấn vào số phiên bản hoặc Ctrl+F5 để cập nhật`);
             return;
           }
           banMoi = pb;
@@ -6115,21 +6135,22 @@ body.hide-lbl-bg .lbl-style {
           hienBang(pb);
         } catch (e) {
           console.warn('[TDMAP] Không kiểm tra được phiên bản:', e.message);
+          if (bao) baoTT('⚠ Không kiểm tra được bản mới: ' + e.message);
         } finally {
           dangHoi = false;
         }
       }
 
       console.info(`[TDMAP] Phiên bản trang: ${hienTai}`);
-      setTimeout(hoi, 3000);
-      setInterval(hoi, HOI_PHUT * 60000);
+      setTimeout(() => hoi(), 3000);
+      setInterval(() => hoi(), HOI_PHUT * 60000);
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') {
           hoanDen = 0;                                  // đã rời tab -> lúc ẩn cập nhật luôn
           if (banMoi && soSanh(banMoi, hienTai) > 0 && !bang) napLai(banMoi);
         } else hoi();
       });
-      window.addEventListener('online', hoi);
+      window.addEventListener('online', () => hoi());
 
       return { hienTai, hoi };
     })();
